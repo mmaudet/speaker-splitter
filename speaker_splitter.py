@@ -12,23 +12,47 @@ from pathlib import Path
 import datetime
 import sys
 import argparse
+import subprocess
 
 # Check Python version
 if sys.version_info < (3, 11):
     raise RuntimeError("This script requires Python 3.11 or higher")
 
-def timestamp_to_milliseconds(time_str):
+def parse_timestamp_range(timestamp_range):
     """
-    Convert time string in format "HH:MM:SS,mmm" to milliseconds.
+    Parse a timestamp range in format "HH:MM-HH:MM" or "HH:MM:SS-HH:MM:SS"
     
     Args:
-        time_str: String in format "HH:MM:SS,mmm"
+        timestamp_range: String in format "HH:MM-HH:MM" or "HH:MM:SS-HH:MM:SS"
+    Returns:
+        tuple: (start_time_ms, end_time_ms)
+    """
+    start_time, end_time = timestamp_range.split('-')
+    
+    # Add seconds if not present
+    if len(start_time.split(':')) == 2:
+        start_time += ':00'
+    if len(end_time.split(':')) == 2:
+        end_time += ':00'
+        
+    start_ms = timestamp_to_milliseconds(start_time)
+    end_ms = timestamp_to_milliseconds(end_time)
+    return start_ms, end_ms
+
+def timestamp_to_milliseconds(time_str):
+    """
+    Convert time string in format "HH:MM:SS" to milliseconds.
+    
+    Args:
+        time_str: String in format "HH:MM:SS"
     Returns:
         int: Time in milliseconds
     """
-    # Replace comma with dot for proper parsing
-    time_str = time_str.replace(',', '.')
-    # Parse time using datetime
+    # If the format has a comma or dot for milliseconds, standardize it
+    if ',' in time_str:
+        time_str = time_str.replace(',', '.')
+        
+    # Parse time
     try:
         time_parts = time_str.split(':')
         hours = int(time_parts[0])
@@ -38,8 +62,16 @@ def timestamp_to_milliseconds(time_str):
         total_milliseconds = int((hours * 3600 + minutes * 60 + seconds) * 1000)
         return total_milliseconds
     except Exception as e:
-        logging.error(f"Error parsing time string '{time_str}': {str(e)}")
+        sys.exit(f"Error parsing time string '{time_str}': {str(e)}")
         return 0
+
+def convert_mp3_to_wav(mp3_path):
+    """Convert MP3 file to WAV format."""
+    wav_path = str(Path(mp3_path).with_suffix('.wav'))
+    print(f"Converting {mp3_path} to WAV format...")
+    subprocess.run(['ffmpeg', '-i', mp3_path, '-acodec', 'pcm_s16le', '-ar', '44100', wav_path], 
+                  check=True, capture_output=True)
+    return wav_path
 
 def create_speaker_audio(input_audio_path, segments_data, speaker_id, output_path):
     """
@@ -52,9 +84,21 @@ def create_speaker_audio(input_audio_path, segments_data, speaker_id, output_pat
         output_path (str): Path for the output file
     """
     # Load the complete audio
+    # Get file extension
+    file_extension = Path(input_audio_path).suffix.lower()
     print(f"Loading audio file: {input_audio_path}")
+    
     try:
-        audio = AudioSegment.from_wav(input_audio_path)
+        # Convert MP3 to WAV if necessary
+        if file_extension == '.mp3':
+            wav_path = convert_mp3_to_wav(input_audio_path)
+            audio = AudioSegment.from_wav(wav_path)
+            # Clean up temporary WAV file after loading
+            Path(wav_path).unlink()
+        elif file_extension == '.wav':
+            audio = AudioSegment.from_wav(input_audio_path)
+        else:
+            raise ValueError(f"Unsupported audio format: {file_extension}. Please use MP3 or WAV files.")
     except FileNotFoundError:
         sys.exit(f"Error: Audio file '{input_audio_path}' not found")
     except Exception as e:
@@ -67,10 +111,19 @@ def create_speaker_audio(input_audio_path, segments_data, speaker_id, output_pat
 
     # For each segment of the speaker, copy the corresponding audio
     print(f"Processing segments for {speaker_id}...")
-    for segment in segments_data['segments']:
+    # Handle both list and dictionary formats
+    segments = segments_data if isinstance(segments_data, list) else segments_data.get('segments', [])
+    for segment in segments:
         if segment['speaker'] == speaker_id:
-            start_ms = timestamp_to_milliseconds(segment['start'])
-            end_ms = timestamp_to_milliseconds(segment['end'])
+            # Handle different timestamp formats
+            if 'timestamp' in segment:
+                start_ms, end_ms = parse_timestamp_range(segment['timestamp'])
+            elif 'start' in segment and 'end' in segment:
+                start_ms = timestamp_to_milliseconds(segment['start'])
+                end_ms = timestamp_to_milliseconds(segment['end'])
+            else:
+                print(f"Warning: Skipping segment without proper timestamp information: {segment}")
+                continue
             
             # Extract the audio segment and place it at the correct position
             segment_audio = audio[start_ms:end_ms]
@@ -108,7 +161,12 @@ def process_audio(input_audio_path, json_path):
         sys.exit(f"Error reading JSON file: {str(e)}")
     
     # Identify unique speakers
-    speakers = set(segment['speaker'] for segment in segments_data.get('segments', []))
+    # Check if segments_data is a list or a dictionary with a 'segments' key
+    if isinstance(segments_data, list):
+        segments = segments_data
+    else:
+        segments = segments_data.get('segments', [])
+    speakers = set(segment['speaker'] for segment in segments)
     if not speakers:
         sys.exit("Error: No speaker segments found in JSON file")
     

@@ -1,0 +1,11 @@
+# Generated audio files
+output-audio-*.wav
+
+# Test files
+*.mp3
+*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.class

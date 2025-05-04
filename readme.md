@@ -8,7 +8,8 @@ A Python tool to separate audio files by speaker using diarization data. This to
 
 - Separates multi-speaker audio into individual speaker files
 - Preserves original timing and audio quality
-- Handles timestamps in HH:MM:SS,MMM format
+- Handles multiple timestamp formats (HH:MM:SS,MMM and HH:MM-HH:MM)
+- Supports both WAV and MP3 input files
 - Creates silence during non-speaking segments
 - Supports multiple speakers
 - Simple command-line interface
@@ -53,12 +54,14 @@ pip install pydub
 The basic command format is:
 ```bash
 python speaker_splitter.py input.wav diarization.json
+# or with MP3 input
+python speaker_splitter.py input.mp3 diarization.json
 ```
 
 ### Input Files
 
-1. Audio file (`input.wav`):
-   - Must be in WAV format
+1. Audio file:
+   - Supports WAV and MP3 formats
    - Contains the multi-speaker audio to be separated
 
 2. JSON file (`diarization.json`):
@@ -74,7 +77,7 @@ python speaker_splitter.py input.wav diarization.json
       "speaker": "SPEAKER_00",
       "start": "00:01:57,000",
       "end": "00:01:59,000",
-      "text": "Example text"
+      "text": "Example using start/end format"
     },
     {
       "speaker": "SPEAKER_01",
@@ -84,6 +87,23 @@ python speaker_splitter.py input.wav diarization.json
     }
   ]
 }
+```
+
+Alternatively, the tool now also supports a simplified JSON format with timestamp ranges:
+
+```json
+[
+  {
+    "speaker": "SPEAKER_00",
+    "timestamp": "00:01:57-00:01:59",
+    "text": "Example using timestamp range format"
+  },
+  {
+    "speaker": "SPEAKER_01",
+    "timestamp": "00:02:14-00:02:20",
+    "text": "Another example"
+  }
+]
 ```
 
 #### Generating the JSON File
@@ -129,7 +149,7 @@ The script includes error handling for common issues:
 
 ## Future Developments (not planned yet)
 - WhisperX Integration: a major planned enhancement is the direct integration of WhisperX for a complete transcription and diarization workflow
-- Audio Format Support: add support for additional audio formats such as MP3, FLAC, etc.
+- Support for additional audio formats such as FLAC, AAC, etc.
 - Cross-fade between segments to reduce abrupt transitions
 - Simple web interface for file upload and processing and real-time processing status
 - Speech overlap detection and handling
